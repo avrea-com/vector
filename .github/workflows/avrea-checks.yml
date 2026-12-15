@@ -1,0 +1,69 @@
+# Avrea checks
+#
+# Avrea-owned checks for the fork's trunk (`avrea`) and its release branches (`avrea-*`).
+# Most upstream workflows are gated to vectordotdev/vector; some, such as deny.yml, still run
+# on pull requests here.
+#
+# Runs on:
+#  - pushes and pull requests to `avrea` and `avrea-*`
+#  - daily at 05:30 UTC (scheduled runs use the default branch, `avrea`)
+#  - on demand from the GitHub Actions UI
+#
+# Uses no shared setup action and no cache, so nothing restored from a cache can reach the run.
+
+name: Avrea checks
+
+on:
+  push:
+    branches: [avrea, "avrea-*"]
+  pull_request:
+    branches: [avrea, "avrea-*"]
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  # PR runs share a group per PR and cancel superseded runs. Push, schedule and manual runs get a
+  # group per commit, so every pushed commit on a pinned branch keeps a result.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_DENY_VERSION: "0.20.2"
+  CARGO_DENY_SHA256: "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+
+jobs:
+  cargo-deny:
+    name: cargo deny
+    if: github.repository == 'avrea-com/vector'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Install cargo-deny
+        run: |
+          archive="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "${RUNNER_TEMP}/${archive}.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${archive}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  ${RUNNER_TEMP}/${archive}.tar.gz" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/${archive}.tar.gz" -C "${RUNNER_TEMP}"
+          install -m 0755 "${RUNNER_TEMP}/${archive}/cargo-deny" "${HOME}/.cargo/bin/cargo-deny"
+          cargo deny --version
+
+      # Same invocation and allow list as upstream's `make check-deny`, against the repository's
+      # deny.toml: advisories, bans, licenses and sources for every feature. `--locked` audits the
+      # committed Cargo.lock rather than a re-resolved one.
+      - name: Check cargo deny
+        run: |
+          cargo deny --locked --log-level error --all-features check all --deny warnings \
+            --allow duplicate --allow source-not-allowed
