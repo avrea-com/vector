@@ -60,6 +60,35 @@ jobs:
           install -m 0755 "${RUNNER_TEMP}/${archive}/cargo-deny" "${HOME}/.cargo/bin/cargo-deny"
           cargo deny --version
 
+      - name: Debug the yanked-crate index lookup (temporary)
+        run: |
+          set +e
+          echo "::group::cargo config"
+          cat "${HOME}/.cargo/config.toml"
+          echo "::endgroup::"
+          index=$(sed -n 's/^index = "sparse+\(.*\)"$/\1/p' "${HOME}/.cargo/config.toml")
+          echo "::group::cache config.json and itoa entry (${index})"
+          curl -sS -m 20 -D - "${index}config.json"
+          echo
+          curl -sS -m 20 -D - "${index}it/oa/itoa" | head -c 2000
+          echo
+          echo "::endgroup::"
+          echo "::group::registry index before"
+          ls -la "${HOME}/.cargo/registry/index/" 2>&1
+          echo "::endgroup::"
+          echo "::group::cargo deny advisories at debug level"
+          cargo deny --locked --log-level debug --all-features check advisories 2>&1 \
+            | grep -viE "^\s*[│├└─]|^\s*$" | head -300
+          echo "::endgroup::"
+          echo "::group::registry index after"
+          ls -la "${HOME}/.cargo/registry/index/" 2>&1
+          for d in "${HOME}"/.cargo/registry/index/*/; do
+            echo "${d}: $(find "${d}" -type f | wc -l) files"
+            find "${d}" -path '*it/oa/itoa' -exec sh -c 'echo "== $1"; head -c 600 "$1" | od -c | head -20' _ {} \;
+          done
+          echo "::endgroup::"
+          exit 0
+
       # Same invocation and allow list as upstream's `make check-deny`, against the repository's
       # deny.toml: advisories, bans, licenses and sources for every feature. `--locked` audits the
       # committed Cargo.lock rather than a re-resolved one.
