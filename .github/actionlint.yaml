@@ -4,3 +4,4 @@ self-hosted-runner:
     - ubuntu-24.04-8core-arm
     - release-builder-linux
     - windows-2025-8core
+    - buildstack-staging-ubuntu-24.04-2-vcpu

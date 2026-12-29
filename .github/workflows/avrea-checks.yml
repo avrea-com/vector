@@ -39,7 +39,7 @@ jobs:
   cargo-deny:
     name: cargo deny
     if: github.repository == 'avrea-com/vector'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'buildstack-staging-ubuntu-24.04-2-vcpu' }}
     timeout-minutes: 20
     steps:
       - name: Checkout
